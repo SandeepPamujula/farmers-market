@@ -1,0 +1,382 @@
+# Farmers Marketplace – CursorRules + Next.js Skeleton + AWS Lambda + Storybook + AWS CDK Deployment
+
+This document defines:
+
+* CursorRules for engineers using Cursor
+* Next.js monolith skeleton structure
+* Dummy `/api/profile` endpoint
+* UI rendering of the profile
+* Storybook setup for Profile component
+* AWS Lambda deployment architecture
+* AWS CDK stack to deploy the entire application
+
+---
+
+# 1. CursorRules
+
+Rules for developing and maintaining the Farmers Marketplace monolith.
+
+## 1.1 General Rules
+
+* Use **TypeScript** for all files.
+* Prefer **React Server Components** unless interactivity requires a Client Component.
+* All business logic must be in **/lib** or **/models** — never inside UI components.
+* Use **Zod** for all API input/output validation.
+* All components must have Storybook stories.
+* All features must follow the defined folder structure.
+* All API handlers must return `{ success, data, error }` objects.
+* Run **npm run lint** before committing.
+
+---
+
+## 1.2 Folder Structure Rules
+
+```
+root/
+ ├── app/                     # App Router
+ │     ├── api/               # API routes
+ │     │     └── profile/
+ │     │           └── route.ts
+ │     ├── profile/page.tsx   # Profile UI
+ │     └── layout.tsx
+ │
+ ├── components/
+ │     └── ProfileCard/
+ │           ├── ProfileCard.tsx
+ │           └── ProfileCard.stories.tsx
+ │
+ ├── models/
+ │     └── profile.schema.ts  # Zod schema
+ │
+ ├── infra/                   # AWS CDK Infrastructure
+ │     ├── bin/infra.ts
+ │     └── lib/infra-stack.ts
+ │
+ ├── .storybook/
+ ├── next.config.js
+ ├── open-next.config.ts
+ └── package.json
+```
+
+Rules:
+
+* All reusable UI components live in `/components/<ComponentName>`.
+* All API routes live under `/app/api/<route>`.
+* All OpenNext output artifacts must go inside `.open-next/`.
+* All CDK deployments must be inside `/infra`.
+
+---
+
+## 1.3 API Rules
+
+* All API routes must:
+
+  * Validate body/query with Zod
+  * Return typed JSON
+  * Handle errors gracefully
+  * Never throw unhandled errors
+* Response format:
+
+```
+{
+  success: boolean,
+  data?: T,
+  error?: string
+}
+```
+
+---
+
+## 1.4 Feature Creation Rules
+
+When adding a new feature:
+
+1. Create `/app/<feature>` route
+2. Create `/app/api/<feature>/route.ts`
+3. Create Zod model in `/models/<feature>.schema.ts`
+4. Create UI components + Storybook stories
+5. Add Lambda-safe logic (stateless, no long-running processes)
+6. Add CDK updates (if backend infra needed)
+
+---
+
+## 1.5 Storybook Rules
+
+* Every component must have **at least one story**.
+* Components with interactivity must include **interaction tests**.
+* Use default Storybook viewports.
+* Stories must be colocated next to the component.
+
+---
+
+## 1.6 AWS & Deployment Rules
+
+* All server code must be Lambda-compatible:
+
+  * Stateless
+  * No filesystem dependencies
+  * Avoid large cold starts
+* Use **OpenNext** to build Lambda artifacts.
+* Deploy with **AWS CDK** from `/infra`.
+* All static assets must be deployed to **S3**.
+* SSR + API are deployed to **Lambda**.
+* CloudFront distributes the application globally.
+
+---
+
+# 2. Next.js Skeleton
+
+## 2.1 Dummy API – `/api/profile`
+
+```ts
+// app/api/profile/route.ts
+import { NextResponse } from "next/server";
+
+export async function GET() {
+  return NextResponse.json({
+    success: true,
+    data: {
+      id: 1,
+      name: "John Doe",
+      role: "Farmer",
+      products: ["Apples", "Honey", "Carrots"],
+    },
+  });
+}
+```
+
+---
+
+## 2.2 Zod Model
+
+```ts
+// models/profile.schema.ts
+import { z } from "zod";
+
+export const ProfileSchema = z.object({
+  id: z.number(),
+  name: z.string(),
+  role: z.string(),
+  products: z.array(z.string()),
+});
+
+export type Profile = z.infer<typeof ProfileSchema>;
+```
+
+---
+
+## 2.3 Profile Page
+
+```tsx
+// app/profile/page.tsx
+import { Profile } from "@/models/profile.schema";
+
+export default async function ProfilePage() {
+  const res = await fetch(`${process.env.NEXT_PUBLIC_BASE_URL}/api/profile`, {
+    cache: "no-store",
+  });
+  const json = await res.json();
+  const profile: Profile = json.data;
+
+  return (
+    <div className="p-4">
+      <h1 className="text-2xl font-bold">Profile</h1>
+      <pre className="bg-gray-100 p-3 mt-4 rounded">
+        {JSON.stringify(profile, null, 2)}
+      </pre>
+    </div>
+  );
+}
+```
+
+---
+
+# 3. Profile Component + Storybook
+
+## 3.1 Component
+
+```tsx
+// components/ProfileCard/ProfileCard.tsx
+"use client";
+
+import { Profile } from "@/models/profile.schema";
+
+export default function ProfileCard({ profile }: { profile: Profile }) {
+  return (
+    <div style={{ padding: 16, border: "1px solid #ddd", borderRadius: 8 }}>
+      <h3>{profile.name}</h3>
+      <p>{profile.role}</p>
+      <ul>
+        {profile.products.map((p) => (
+          <li key={p}>{p}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+```
+
+---
+
+## 3.2 Storybook Story
+
+```tsx
+// components/ProfileCard/ProfileCard.stories.tsx
+import ProfileCard from "./ProfileCard";
+
+export default {
+  title: "Components/ProfileCard",
+  component: ProfileCard,
+};
+
+export const Default = {
+  args: {
+    profile: {
+      id: 1,
+      name: "John Doe",
+      role: "Farmer",
+      products: ["Apples", "Honey"],
+    },
+  },
+};
+```
+
+---
+
+# 4. Deployment Using AWS CDK + OpenNext
+
+## 4.1 OpenNext Config
+
+```ts
+// open-next.config.ts
+import { defineOpenNextConfig } from "open-next/config";
+
+export default defineOpenNextConfig({
+  default: "aws",
+  output: ".open-next",
+});
+```
+
+Build artifacts:
+
+```
+npx open-next build
+```
+
+---
+
+# 5. AWS CDK Infrastructure
+
+## 5.1 CDK Entry Point
+
+```ts
+// infra/bin/infra.ts
+#!/usr/bin/env node
+import * as cdk from "aws-cdk-lib";
+import { FarmersMarketStack } from "../lib/infra-stack";
+
+const app = new cdk.App();
+new FarmersMarketStack(app, "FarmersMarketStack", {});
+```
+
+---
+
+## 5.2 CDK Stack
+
+```ts
+// infra/lib/infra-stack.ts
+import {
+  Stack,
+  StackProps,
+  aws_s3 as s3,
+  aws_s3_deployment as s3deploy,
+  aws_cloudfront as cloudfront,
+  aws_cloudfront_origins as origins,
+  aws_lambda as lambda,
+} from "aws-cdk-lib";
+import { Construct } from "constructs";
+import * as path from "path";
+
+export class FarmersMarketStack extends Stack {
+  constructor(scope: Construct, id: string, props?: StackProps) {
+    super(scope, id, props);
+
+    const staticBucket = new s3.Bucket(this, "StaticBucket", {
+      publicReadAccess: false,
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+    });
+
+    new s3deploy.BucketDeployment(this, "StaticDeployment", {
+      destinationBucket: staticBucket,
+      sources: [s3deploy.Source.asset(path.join(__dirname, "../../..", ".open-next/static"))],
+    });
+
+    const ssrFn = new lambda.Function(this, "SSRFn", {
+      runtime: lambda.Runtime.NODEJS_18_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(path.join(__dirname, "../../..", ".open-next/ssr")),
+    });
+
+    const apiFn = new lambda.Function(this, "APIFn", {
+      runtime: lambda.Runtime.NODEJS_18_X,
+      handler: "index.handler",
+      code: lambda.Code.fromAsset(path.join(__dirname, "../../..", ".open-next/api")),
+    });
+
+    const distribution = new cloudfront.Distribution(this, "Distribution", {
+      defaultBehavior: {
+        origin: new origins.S3Origin(staticBucket),
+        viewerProtocolPolicy: cloudfront.ViewerProtocolPolicy.REDIRECT_TO_HTTPS,
+      },
+      additionalBehaviors: {
+        "api/*": {
+          origin: new origins.HttpOrigin(`${apiFn.functionArn}.lambda-url.us-east-1.on.aws`),
+          cachePolicy: cloudfront.CachePolicy.CACHING_DISABLED,
+        },
+      },
+    });
+  }
+}
+```
+
+---
+
+# 6. Deployment Commands
+
+## 6.1 Build App
+
+```
+npm run build
+npx open-next build
+```
+
+## 6.2 Deploy Infrastructure
+
+```
+cd infra
+npm install
+cdk bootstrap
+cdk deploy
+```
+
+---
+
+# 7. Next Steps
+
+* Add login/authentication
+* Add farmer/product marketplace
+* Add admin dashboards
+
+---
+
+## AI Assistant Instructions
+- Always use TypeScript with proper types
+- Follow the established folder structure
+- Include error handling in all async operations
+- Write tests for new features
+- Create Storybook stories for new components
+- Update this .cursorrules when adding new patterns
+- Ask for clarification before making architectural changes
+- Prioritize code readability and maintainability
+- Follow Next.js App Router best practices
+- Optimize for AWS Lambda cold starts
