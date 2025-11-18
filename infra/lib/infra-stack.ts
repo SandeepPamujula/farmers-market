@@ -35,13 +35,16 @@ export class FarmersMarketStack extends Stack {
 
     // Lambda function for SSR and API routes (OpenNext uses server-function)
     const serverFn = new lambda.Function(this, "ServerFn", {
-      runtime: lambda.Runtime.NODEJS_18_X,
+      runtime: lambda.Runtime.NODEJS_20_X,
       handler: "index.handler",
       code: lambda.Code.fromAsset(
         path.join(projectRoot, ".open-next/server-function")
       ),
       memorySize: 1024,
       timeout: Duration.seconds(30),
+      environment: {
+        NODE_ENV: "production",
+      },
     });
 
     // Create Function URL for the server function
